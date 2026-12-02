@@ -19,8 +19,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 # ---- Fill in your information (used in results.json) ----
-STUDENT_ID = "00000000"   # TODO: your student id, e.g. "20261234"
-STUDENT_NAME = "None"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
+STUDENT_ID = "20231879"   # TODO: your student id, e.g. "20261234"
+STUDENT_NAME = "LeeJeongyeon"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
 
 SEED = 42  # fixed for the whole course — DO NOT CHANGE
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "lab09_ring.npz"
@@ -175,7 +175,69 @@ def gan_step(G: nn.Module, D: nn.Module,
            g_loss.backward(); optG.step().
         4. Return (float(d_loss.item()), float(g_loss.item())).
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. real_batch.shape[0]으로 배치 크기 B 확인
+    B = real_batch.shape[0]
+
+    # 2. optD.zero_grad() 이후 optG.zero_grad() 호출로 두 optimizer의 gradient 초기화
+    optD.zero_grad()
+    optG.zero_grad()
+
+    # 3. torch.randn(B, Z_DIM, generator=rng_noise)로 D 학습용 z_d 생성
+    z_d = torch.randn(B, Z_DIM, generator=rng_noise)
+
+    # 4. G(z_d).detach()로 D 학습용 fake 생성
+    #    D 손실의 gradient가 G로 전달되는 것을 차단
+    fake = G(z_d).detach()
+
+    # 5. D(real_batch)와 D(fake)로 실제 데이터와 가짜 데이터의 logit 계산
+    real_logits = D(real_batch)
+    fake_logits = D(fake)
+
+    # 6. 실제 데이터의 정답을 torch.ones_like(real_logits)로 생성
+    real_labels = torch.ones_like(real_logits)
+
+    # 7. 가짜 데이터의 정답을 torch.zeros_like(fake_logits)로 생성
+    fake_labels = torch.zeros_like(fake_logits)
+
+    # 8. F.binary_cross_entropy_with_logits로 실제 BCE와 가짜 BCE 계산
+    #    별도 sigmoid 적용 없이 raw logit 사용
+    real_bce = F.binary_cross_entropy_with_logits(real_logits, real_labels)
+    fake_bce = F.binary_cross_entropy_with_logits(fake_logits, fake_labels)
+
+    # 9. 두 BCE의 합으로 d_loss 계산
+    #    합을 다시 2로 나누지 않고 그대로 사용
+    d_loss = real_bce + fake_bce
+
+    # 10. d_loss.backward() 이후 optD.step() 호출로 D 갱신
+    d_loss.backward()
+    optD.step()
+
+    # 11. torch.randn(B, Z_DIM, generator=rng_noise)로 새로운 z_g 생성
+    #     D 학습에서 사용한 z_d 재사용 금지
+    z_g = torch.randn(B, Z_DIM, generator=rng_noise)
+
+    # 12. D(G(z_g))로 G 학습용 logit 계산
+    #     G까지 gradient가 전달되도록 detach 없이 계산
+    g_logits = D(G(z_g))
+
+    # 13. torch.ones_like(g_logits)로 G 학습의 정답 생성
+    g_labels = torch.ones_like(g_logits)
+
+    # 14. F.binary_cross_entropy_with_logits로 g_loss 계산
+    #     가짜 데이터를 진짜로 판정하도록 유도하는 non-saturating loss 사용
+    g_loss = F.binary_cross_entropy_with_logits(g_logits, g_labels)
+
+    # 15. g_loss.backward() 이후 optG.step() 호출로 G 갱신
+    #     해당 단계에서 optD.step() 추가 호출 금지
+    g_loss.backward()
+    optG.step()
+
+    # 16. float(d_loss.item())와 float(g_loss.item())를 tuple로 반환
+    return float(d_loss.item()), float(g_loss.item())
+
+
 # ============================ END TODO (Task 1) ==============================
 
 
@@ -197,7 +259,26 @@ def make_schedule(T: int, beta_min: float, beta_max: float
     Returns:
         (beta, alpha, alphabar) — three float32 tensors of shape (T,).
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. torch.linspace(beta_min, beta_max, T, dtype=torch.float32)로 beta 생성
+    beta = torch.linspace(beta_min, beta_max, T, dtype=torch.float32)
+
+    # 2. 1.0 - beta로 alpha 계산
+    alpha = 1.0 - beta
+
+    # 3. torch.cumprod(alpha, dim=0)으로 alphabar 계산
+    alphabar = torch.cumprod(alpha, dim=0)
+
+    # 4. 세 tensor의 shape를 모두 (T,)로 유지
+    #    alphabar 앞에 별도의 1 추가 금지
+    #    alphabar[0]은 1이 아닌 1 - beta_min
+    assert beta.shape == (T,)
+    assert alpha.shape == (T,)
+    assert alphabar.shape == (T,)
+
+    # 5. beta, alpha, alphabar 순서의 tuple 반환
+    return beta, alpha, alphabar
 
 
 def q_sample(x0: torch.Tensor, t: torch.Tensor, noise: torch.Tensor,
@@ -218,7 +299,24 @@ def q_sample(x0: torch.Tensor, t: torch.Tensor, noise: torch.Tensor,
     Returns:
         x_t: (B, 2) float32.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. alphabar[t]로 각 샘플의 timestep에 해당하는 누적곱 선택
+    a_bar = alphabar[t]
+
+    # 2. unsqueeze(1)로 선택된 값의 shape를 (B,)에서 (B, 1)로 변환
+    #    x와 y 좌표에 동일한 계수가 적용되도록 broadcasting 준비
+    a_bar = a_bar.unsqueeze(1)
+
+    # 3. torch.sqrt(a_bar) * x0로 원본 신호 부분 계산
+    x_orig = torch.sqrt(a_bar) * x0
+
+    # 4. torch.sqrt(1.0 - a_bar) * noise로 잡음 부분 계산
+    x_noise = torch.sqrt(1.0 - a_bar) * noise
+
+    # 5. 원본 신호 부분과 잡음 부분을 더한 (B, 2) tensor 반환
+    return x_orig + x_noise
+
 # ============================ END TODO (Task 2) ==============================
 
 
@@ -238,7 +336,25 @@ def ddpm_train_loss(model: nn.Module, x0_batch: torch.Tensor,
     Returns:
         A scalar tensor (keep the graph — the caller backpropagates it).
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. make_schedule(T_DIFF, BETA_MIN, BETA_MAX)로 확산 스케줄 생성
+    beta, alpha, alphabar = make_schedule(T_DIFF, BETA_MIN, BETA_MAX)
+
+    # 2. q_sample(x0_batch, t_batch, noise, alphabar)로 x_t 생성
+    x_t = q_sample(x0_batch, t_batch, noise, alphabar)
+
+    # 3. model(x_t, t_batch)로 예측 잡음 eps_hat 계산
+    eps_hat = model(x_t, t_batch)
+
+    # 4. F.mse_loss(eps_hat, noise)로 예측 잡음과 실제 잡음 사이의 MSE 계산
+    #    기본 mean reduction으로 전체 배치와 좌표에 대한 평균 사용
+    loss = F.mse_loss(eps_hat, noise)
+
+    # 5. 계산 그래프가 연결된 scalar tensor 상태로 손실 반환
+    #    item(), float(), detach() 적용 금지
+    #    optimizer 갱신과 backward는 호출하는 함수에서 수행
+    return loss
 
 
 def ddpm_sample(model: nn.Module, n: int, rng: torch.Generator) -> torch.Tensor:
@@ -263,7 +379,49 @@ def ddpm_sample(model: nn.Module, n: int, rng: torch.Generator) -> torch.Tensor:
     The rng is the only randomness: 1 initial draw + (T_DIFF - 1) step draws,
     in exactly that order (tests reproduce the trajectory).
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. make_schedule(T_DIFF, BETA_MIN, BETA_MAX)로 확산 스케줄 생성
+    beta, alpha, alphabar = make_schedule(T_DIFF, BETA_MIN, BETA_MAX)
+
+    # 2. model.eval() 호출로 평가 모드 전환
+    model.eval()
+
+    # 3. torch.no_grad() 블록 내부에서 전체 샘플링 수행
+    with torch.no_grad():
+
+        # 4. torch.randn(n, 2, generator=rng)로 초기 잡음 x 생성
+        x = torch.randn(n, 2, generator=rng)
+
+        # 5. range(T_DIFF - 1, -1, -1)로 timestep 역순 반복
+        #    T_DIFF - 1부터 0까지 총 T_DIFF번 반복
+        for t in range(T_DIFF - 1, -1, -1):
+
+            # 6. torch.full((n,), t, dtype=torch.int64)로 timestep tensor tt 생성
+            tt = torch.full((n,), t, dtype=torch.int64)
+
+            # 7. model(x, tt)로 현재 timestep의 예측 잡음 eps_hat 계산
+            eps_hat = model(x, tt)
+
+            # 8. 아래 식으로 역방향 평균 mean 계산
+            #    mean = (x - beta[t] / torch.sqrt(1.0 - alphabar[t]) * eps_hat)
+            #           / torch.sqrt(alpha[t])
+            mean = (x - beta[t] / torch.sqrt(1.0 - alphabar[t]) * eps_hat) / torch.sqrt(alpha[t])
+
+    # 9. t > 0인 경우에만 torch.randn(n, 2, generator=rng)로 새로운 잡음 생성
+
+            # 10. t > 0인 경우 mean + torch.sqrt(beta[t]) * noise로 x 갱신
+            #     잡음 표준편차는 명세에 따라 sqrt(beta[t]) 사용
+            if t > 0:
+                x = mean + torch.sqrt(beta[t]) * torch.randn(n, 2, generator=rng)
+            # 11. t == 0인 경우 추가 난수 생성 없이 mean으로 x 갱신
+            # 난수 생성 후 0을 곱하는 방식도 사용 금지
+            else:
+                x = mean
+
+        # 12. 반복 종료 후 shape가 (n, 2)인 최종 x 반환
+        return x
+
 # ============================ END TODO (Task 3) ==============================
 
 
@@ -327,7 +485,191 @@ def run_experiment(data: dict, rng: torch.Generator,
          "gan_d_curve": [...], "gan_g_curve": [...], "ddpm_curve": [...],
          "gan_sample_seconds": float, "ddpm_sample_seconds": float}
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. 함수의 첫 실행문으로 set_seed(SEED) 호출
+    #    모델 초기 가중치의 재현성 확보
+    set_seed(SEED)
+
+    # 2. torch.as_tensor(data["samples"], dtype=torch.float32)로 학습 tensor x 생성
+    x = torch.as_tensor(data["samples"], dtype=torch.float32)
+
+    # 3. G = GenNet(), D = DiscNet(), denoise = DenoiseNet() 순서로 모델 생성
+    #    모델 생성 순서 유지
+    G = GenNet()
+    D = DiscNet()
+    denoise = DenoiseNet()
+
+    # 4. G.parameters()와 LR_GAN으로 Adam optimizer optG 생성
+    optG = torch.optim.Adam(G.parameters(), lr=LR_GAN)
+
+    # 5. D.parameters()와 LR_GAN으로 Adam optimizer optD 생성
+    optD = torch.optim.Adam(D.parameters(), lr=LR_GAN)
+
+    # 6. denoise.parameters()와 LR_DDPM으로 Adam optimizer optE 생성
+    #    세 optimizer 모두 별도의 betas 지정 없이 Adam 기본값 사용
+    optE = torch.optim.Adam(denoise.parameters(), lr=LR_DDPM)
+
+    # 7. gan_d_curve, gan_g_curve, ddpm_curve를 빈 리스트로 초기화
+    gan_d_curve = []
+    gan_g_curve = []
+    ddpm_curve = []
+
+    # 8. range(gan_steps)로 GAN 학습 반복
+    #    고정 상수 GAN_STEPS 대신 전달받은 gan_steps 사용
+    for step in range(gan_steps):
+
+    # 9. GAN 반복마다 torch.randint(0, len(x), (BATCH,), generator=rng)로 idx 생성
+        idx = torch.randint(0, len(x), (BATCH,), generator=rng)
+
+        # 10. gan_step(G, D, optG, optD, x[idx], rng)로 D와 G 갱신
+        #     반환된 d_loss와 g_loss 저장
+        d_loss, g_loss = gan_step(G, D, optG, optD, x[idx], rng)
+
+        # 11. (step + 1) % LOG_EVERY == 0인 경우 GAN 손실 기록
+        #     round(d_loss, 4)를 gan_d_curve에 추가
+        #     round(g_loss, 4)를 gan_g_curve에 추가
+        if (step + 1) % LOG_EVERY == 0:
+            gan_d_curve.append(round(d_loss, 4))
+            gan_g_curve.append(round(g_loss, 4))
+
+    # 12. range(ddpm_steps)로 DDPM 학습 반복
+    #     고정 상수 DDPM_STEPS 대신 전달받은 ddpm_steps 사용
+    for step in range(ddpm_steps):
+
+        # 13. DDPM 반복마다 배치 인덱스를 가장 먼저 추출
+        #     torch.randint(0, len(x), (BATCH,), generator=rng) 사용
+        idx = torch.randint(0, len(x), (BATCH,), generator=rng)
+
+        # 14. 배치 인덱스 추출 다음 timestep 추출
+        #     torch.randint(0, T_DIFF, (BATCH,), generator=rng) 사용
+        t_batch = torch.randint(0, T_DIFF, (BATCH,), generator=rng)
+
+        # 15. timestep 추출 다음 학습용 잡음 추출
+        #     torch.randn(BATCH, 2, generator=rng) 사용
+        noise = torch.randn(BATCH, 2, generator=rng)
+
+        # 16. ddpm_train_loss(denoise, x[idx], t_batch, noise)로 loss 계산
+        loss = ddpm_train_loss(denoise, x[idx], t_batch, noise)
+
+        # 17. optE.zero_grad(), loss.backward(), optE.step() 순서로 denoiser 갱신
+        optE.zero_grad()
+        loss.backward()
+        optE.step()
+
+        # 18. (step + 1) % LOG_EVERY == 0인 경우 DDPM 손실 기록
+        #     round(loss.item(), 4)를 ddpm_curve에 추가
+        if (step + 1) % LOG_EVERY == 0:
+            ddpm_curve.append(round(loss.item(), 4))
+
+    # 19. time.perf_counter()로 GAN 샘플링 시작 시각 기록
+    gan_sample_start = time.perf_counter()
+
+    # 20. G.eval() 호출 후 torch.no_grad() 내부에서 GAN 샘플 생성
+    #     torch.randn(n_gen, Z_DIM, generator=rng)로 z 생성
+    #     G(z)로 s_gan 생성
+    G.eval()
+    with torch.no_grad():
+        z = torch.randn(n_gen, Z_DIM, generator=rng)
+        s_gan = G(z)
+
+    # 21. 종료 시각과 시작 시각의 차이로 gan_sample_seconds 계산
+    gan_sample_seconds = time.perf_counter() - gan_sample_start
+
+    # 22. time.perf_counter()로 DDPM 샘플링 시작 시각 기록
+    ddpm_sample_start = time.perf_counter()
+
+    # 23. ddpm_sample(denoise, n_gen, rng)로 s_ddpm 생성
+    #     GAN 샘플링 이후 DDPM 샘플링 수행
+    s_ddpm = ddpm_sample(denoise, n_gen, rng)
+
+    # 24. 종료 시각과 시작 시각의 차이로 ddpm_sample_seconds 계산
+    ddpm_sample_seconds = time.perf_counter() - ddpm_sample_start
+
+    # 25. s_gan.numpy()와 s_ddpm.numpy()로 생성 샘플을 NumPy 배열로 변환
+    samples_gan = s_gan.numpy()
+    samples_ddpm = s_ddpm.numpy()
+
+    # 26. 학습과 샘플 생성 완료 후 평가 용도로만 data["mode_centers"] 접근
+    #     학습 중 중심 사용과 생성 샘플의 중심 방향 보정 금지
+    mode_centers = data["mode_centers"]
+
+    # 27. mode_stats(samples_gan, data["mode_centers"])로 GAN 평가
+    #     coverage_gan, hq_gan, gan_mode_shares 저장
+    coverage_gan, hq_gan, gan_mode_shares = mode_stats(samples_gan, mode_centers)
+
+    # 28. mode_stats(samples_ddpm, data["mode_centers"])로 DDPM 평가
+    #     coverage_ddpm, hq_ddpm, ddpm_mode_shares 저장
+    coverage_ddpm, hq_ddpm, ddpm_mode_shares = mode_stats(samples_ddpm, mode_centers)
+
+    if out is not None:
+        # 29. out is not None인 경우 노트북용 결과 저장
+        #     빈 dictionary도 처리하도록 if out 대신 if out is not None 사용
+
+        # 30. out["samples_gan"]과 out["samples_ddpm"]에 생성 샘플 배열 저장
+        out["samples_gan"] = samples_gan
+        out["samples_ddpm"] = samples_ddpm
+
+        # 31. out["gan_d_curve"], out["gan_g_curve"], out["ddpm_curve"]에 곡선 저장
+        out["gan_d_curve"] = gan_d_curve
+        out["gan_g_curve"] = gan_g_curve
+        out["ddpm_curve"] = ddpm_curve
+
+    # 32. 마지막 실제 iteration의 손실을 최종 손실로 사용
+    #     기록 간격의 배수가 아닌 예산에도 대응하도록 curve[-1] 의존 방지
+    d_loss_final = round(d_loss, 4)
+    g_loss_final = round(g_loss, 4)
+    ddpm_loss_final = round(loss.item(), 4)
+
+    # 33. 결과 dictionary의 n_train과 n_gen 구성
+    #     n_train에는 len(x), n_gen에는 전달받은 n_gen 사용
+    results = {
+        "n_train": len(x),
+        "n_gen": n_gen,
+    }
+
+    # 34. 결과 dictionary의 평가 지표 구성
+    #     coverage_gan, coverage_ddpm, hq_gan, hq_ddpm
+    #     gan_mode_shares, ddpm_mode_shares
+    results.update({
+        "coverage_gan": coverage_gan,
+        "coverage_ddpm": coverage_ddpm,
+        "hq_gan": hq_gan,
+        "hq_ddpm": hq_ddpm,
+        "gan_mode_shares": gan_mode_shares,
+        "ddpm_mode_shares": ddpm_mode_shares,
+    })
+
+    # 35. 결과 dictionary의 최종 손실 구성
+    #     d_loss_final에는 round(d_loss, 4)
+    #     g_loss_final에는 round(g_loss, 4)
+    #     ddpm_loss_final에는 round(loss.item(), 4)
+    results.update({
+        "d_loss_final": d_loss_final,
+        "g_loss_final": g_loss_final,
+        "ddpm_loss_final": ddpm_loss_final,
+    })
+
+    # 36. 결과 dictionary의 손실 곡선 구성
+    #     gan_d_curve, gan_g_curve, ddpm_curve
+    results.update({
+        "gan_d_curve": gan_d_curve,
+        "gan_g_curve": gan_g_curve,
+        "ddpm_curve": ddpm_curve,
+    })
+
+    # 37. 결과 dictionary의 샘플링 시간 구성
+    #     gan_sample_seconds와 ddpm_sample_seconds를 소수점 4자리로 반올림
+    results.update({
+        "gan_sample_seconds": round(gan_sample_seconds, 4),
+        "ddpm_sample_seconds": round(ddpm_sample_seconds, 4),
+    })
+
+    # 38. 명세의 17개 key로 구성된 dictionary 반환
+    #     생성 샘플 배열은 metrics에 추가하지 않고 out에만 저장
+    #     results.json 저장은 제공된 main()에서 수행
+    return results
+
 # ============================ END TODO (Task 4) ==============================
 
 
