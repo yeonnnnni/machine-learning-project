@@ -28,8 +28,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 # ---- Fill in your information (used in results.json) ----
-STUDENT_ID = "00000000"   # TODO: your student id
-STUDENT_NAME = "None"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
+STUDENT_ID = "20231879"   # TODO: your student id
+STUDENT_NAME = "LeeJeongyeon"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
 
 SEED = 42  # fixed for the whole course — DO NOT CHANGE
 LAB_ROOT = Path(__file__).resolve().parent.parent
@@ -256,7 +256,36 @@ def save_artifact(pipeline: Pipeline, feature_order: list[str], schema: dict,
     Then create the parent directory if needed, write the dict with
     joblib.dump(artifact, path), and return Path(path).
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. pipeline.named_steps에서 학습된 scaler와 clf 추출
+    scaler = pipeline.named_steps["scaler"]
+    clf = pipeline.named_steps["clf"]
+
+    # 2. artifact 딕셔너리에 필수 키 8개 구성
+    #    version은 ARTIFACT_VERSION, target은 TARGET 사용
+    #    feature_order는 list(), schema는 dict()로 복사
+    #    classes는 clf.classes_의 원소를 int로 변환한 리스트 사용
+    #    preprocessor는 scaler, model은 clf 사용
+    #    sklearn_version은 sklearn.__version__ 사용
+    artifact = {
+        "version": ARTIFACT_VERSION,
+        "feature_order": list(feature_order),
+        "schema": dict(schema),
+        "target": TARGET,
+        "classes": [int(c) for c in clf.classes_],
+        "preprocessor": scaler,
+        "model": clf,
+        "sklearn_version": sklearn.__version__
+    }
+
+    # 3. path를 Path로 변환하고 상위 디렉터리 없으면 생성
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 4. joblib.dump로 저장한 뒤 Path 객체 반환
+    joblib.dump(artifact, path)
+    return path
 
 
 def load_artifact(path: str | Path) -> dict:
@@ -273,7 +302,27 @@ def load_artifact(path: str | Path) -> dict:
     Failing loudly here is the point: a service that loads a half-built artifact
     starts up fine and returns wrong numbers.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. joblib.load로 파일 읽음
+    artifact = joblib.load(path)
+
+    # 2. 로드한 객체가 dict가 아니면 ValueError 발생
+    if not isinstance(artifact, dict):
+        raise ValueError("Loaded artifact is not a dict")
+
+    # 3. REQUIRED_ARTIFACT_KEYS 중 누락된 키가 있으면 키 이름을 담아 ValueError 발생
+    missing_keys = [k for k in REQUIRED_ARTIFACT_KEYS if k not in artifact]
+    if missing_keys:
+        raise ValueError(f"Missing keys in artifact: {missing_keys}")
+
+    # 4. version이 ARTIFACT_VERSION과 다르면 ValueError 발생
+    if artifact.get("version") != ARTIFACT_VERSION:
+        raise ValueError(f"Artifact version mismatch: {artifact.get('version')}")
+
+    # 5. 검사 통과한 artifact 반환
+    return artifact
+
 # ============================ END TODO (Task 1) ==============================
 
 
@@ -295,8 +344,39 @@ def validate_record(record: dict, schema: dict) -> None:
     A useful message ("missing feature: 'weight_kg'") is what turns a 500 into a
     400 the caller can act on, so write messages you would want to receive.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
 
+    # 1. schema에 있고 record에 없는 특성 검사
+    missing_features = [k for k in schema if k not in record]
+    if missing_features:
+        raise SchemaError(f"missing feature: {missing_features[0]}")
+
+    # 2. record에 있고 schema에 없는 특성 검사
+    unknown_features = [k for k in record if k not in schema]
+    if unknown_features:
+        raise SchemaError(f"unknown feature: {unknown_features[0]}")
+    
+    # 3. bool, np.bool_, 숫자 이외의 타입 거부 및 np.isfinite로 NaN과 무한대 검사
+    for k, v in record.items():
+        if isinstance(v, bool) or isinstance(v, np.bool_):
+            raise SchemaError(f"not a number: {k}")
+        if not isinstance(v, (int, float, np.integer, np.floating)):
+            raise SchemaError(f"not a number: {k}")
+        if not np.isfinite(v):
+            raise SchemaError(f"not a number: {k}")
+    
+    # 4. 정수 특성에서 소수부 검사. 3.0은 허용, 3.5는 거부
+    for k, v in record.items():
+        if schema[k]["type"] == "int" and float(v) != int(float(v)):
+            raise SchemaError(f"not an integer: {k}")
+    
+    # 5. schema의 min 이상, max 이하인지 검사. 양쪽 경계값 허용
+    # 6. 각 검사 실패 시 특성명과 이유를 담아 SchemaError 발생. 전부 통과하면 None 반환
+    for k, v in record.items():
+        if "min" in schema[k] and v < schema[k]["min"]:
+            raise SchemaError(f"out of range: {k}")
+        if "max" in schema[k] and v > schema[k]["max"]:
+            raise SchemaError(f"out of range: {k}")
 
 def predict_batch(artifact: dict, records: list[dict]) -> list[dict]:
     """Run records through the SERVED path and return one result per record.
@@ -321,7 +401,38 @@ def predict_batch(artifact: dict, records: list[dict]) -> list[dict]:
     Skipping step 4 is training/serving skew. The tests compare these
     predictions against the offline training-time pipeline on the same rows.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. records가 비어 있으면 [] 반환
+    if not records:
+        return []
+    
+    # 2. 모든 레코드를 입력 순서대로 validate_record로 검증
+    for r in records:
+        validate_record(r, artifact["schema"])
+    
+    # 3. artifact["feature_order"]를 열 순서로 사용해 float DataFrame 생성
+    import pandas as pd
+    df = pd.DataFrame([{k: float(r[k]) for k in artifact["feature_order"]} for r in records])
+    
+    # 4. artifact["preprocessor"].transform으로 입력 변환
+    X = artifact["preprocessor"].transform(df)
+    
+    # 5. 저장된 모델의 predict로 라벨, predict_proba로 확률 계산
+    y_pred = artifact["model"].predict(X)
+    y_prob = artifact["model"].predict_proba(X)
+    
+    # 6. artifact["classes"].index(1)로 클래스 1의 확률 열 선택
+    prob_class_1 = y_prob[:, artifact["classes"].index(1)]
+    
+    # 7. 라벨은 int, 확률은 소수점 6자리로 반올림한 float로 변환
+    labels = [int(label) for label in y_pred]
+    probabilities = [round(float(p), 6) for p in prob_class_1]
+    
+    # 8. {"label": 라벨, "probability": 확률}을 입력 순서대로 리스트에 담아 반환
+    return [{"label": l, "probability": p} for l, p in zip(labels, probabilities)]
+
+
 # ============================ END TODO (Task 2) ==============================
 
 
@@ -354,7 +465,47 @@ def create_app(artifact: dict) -> FastAPI:
     Return the FastAPI instance. Do not call uvicorn here — the tests drive this
     object in-process, and `uvicorn app:app` serves it for real.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. BaseModel, HTTPException, HTMLResponse를 함수 내부에서 import하고 FastAPI 인스턴스 생성
+    from fastapi import FastAPI, HTTPException
+    from fastapi.responses import HTMLResponse
+    from pydantic import BaseModel
+    app = FastAPI()
+    
+    # 2. BaseModel을 상속해 records: list[dict] 필드 하나를 가진 요청 본문 클래스 선언
+    class PredictRequest(BaseModel):
+        records: list[dict]
+    
+    @app.get("/", response_class=HTMLResponse)
+    def read_index():
+        return HTMLResponse(INDEX_HTML)
+
+    # 4. GET /health에서 status="ok", version, n_features 반환
+    @app.get("/health")
+    def health():
+        return {
+            "status": "ok",
+            "version": artifact["version"],
+            "n_features": len(artifact["feature_order"])
+        }
+
+    # 5. POST /predict 함수 인자에 요청 본문 클래스를 타입으로 지정. 본문 형식 오류는 FastAPI가 422 처리
+    @app.post("/predict")
+    def predict(body: PredictRequest):
+        try:
+            predictions = predict_batch(artifact, body.records)
+        except SchemaError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {
+            "version": artifact["version"],
+            "predictions": predictions
+        }
+    
+    # 6. 라우트 등록을 마친 FastAPI 인스턴스 반환
+    return app
+
+
 # ============================ END TODO (Task 3) ==============================
 
 
@@ -402,7 +553,66 @@ def benchmark(predict_fn, records: list[dict], artifact_path: str | Path,
     Round the float scalars to 4 decimals. Leave "latencies_ms" unrounded; the
     notebook plots it.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. n_repeats번 전체 records 순회. 각 레코드에 대해 predict_fn([record]) 호출
+    latencies_ms = []
+    for _ in range(n_repeats):
+        for record in records:
+              # 2. 단건 호출마다 perf_counter()로 시간 측정 후 ms로 바꿔 latencies_ms에 순서대로 저장
+              start = time.perf_counter()
+              predict_fn([record])
+              end = time.perf_counter()
+              latencies_ms.append((end - start) * 1000)
+    
+    # 3. n_repeats번 predict_fn(records) 호출. 배치 호출별 경과 시간을 초 단위로 합산
+    batch_latencies_s = []
+    for _ in range(n_repeats):
+        start = time.perf_counter()
+        predict_fn(records)
+        end = time.perf_counter()
+        batch_latencies_s.append(end - start)
+    
+    # 4. latencies_ms에서 np.percentile로 p50과 p95, np.mean으로 평균 계산
+    p50_ms = np.percentile(latencies_ms, 50)
+    p95_ms = np.percentile(latencies_ms, 95)
+    mean_ms = np.mean(latencies_ms)
+    
+    # 5. 총 처리 레코드 수를 len(records) * n_repeats로 계산
+    n_records = len(records)
+    total_records = n_records * n_repeats
+    
+    # 6. 단건 RPS는 총 처리 레코드 수를 sum(latencies_ms) / 1000으로 나눠 계산
+    single_rps = total_records / (sum(latencies_ms) / 1000)
+    
+    # 7. 배치 RPS는 총 처리 레코드 수를 배치 호출별 경과 시간의 합으로 나눠 계산
+    batched_rps = total_records / sum(batch_latencies_s)
+    
+    # 8. Path(artifact_path).stat().st_size를 1024**2로 나눠 artifact 크기를 MiB로 계산
+    artifact_size_mib = Path(artifact_path).stat().st_size / 1024**2
+    
+    # 9. n_records와 n_repeats는 int, 지연 시간 요약값과 RPS 및 크기는 소수점 4자리 float로 반환
+    p50_ms = float(round(p50_ms, 4))
+    p95_ms = float(round(p95_ms, 4))
+    mean_ms = float(round(mean_ms, 4))
+    single_rps = float(round(single_rps, 4))
+    batched_rps = float(round(batched_rps, 4))
+    artifact_size_mib = float(round(artifact_size_mib, 4))
+    
+    # 10. latencies_ms는 각 측정값을 반올림 없이 반환 딕셔너리에 포함
+    return {
+        "n_records": n_records,
+        "n_repeats": n_repeats,
+        "p50_ms": p50_ms,
+        "p95_ms": p95_ms,
+        "mean_ms": mean_ms,
+        "single_row_rps": single_rps,
+        "batched_rps": batched_rps,
+        "artifact_mb": artifact_size_mib,
+        "latencies_ms": latencies_ms
+    }
+
+
 # ============================ END TODO (Task 4) ==============================
 
 

@@ -1,0 +1,27 @@
+{
+  "lab": "lab11_1",
+  "student_id": "20231879",
+  "name": "LeeJeongyeon",
+  "seed": 42,
+  "metrics": {
+    "n_samples": 1400,
+    "n_features": 5,
+    "positive_rate": 0.275,
+    "val_accuracy": 0.8071,
+    "artifact_version": "lab11_1-delivery-v1",
+    "artifact_mb": 0.002,
+    "n_records_served": 200,
+    "skew_mismatches": 0,
+    "raw_input_label_changes": 165,
+    "health_status": 200,
+    "page_status": 200,
+    "predict_status": 200,
+    "bad_request_status": 400,
+    "latency_p50_ms": 2.3871,
+    "latency_p95_ms": 2.9341,
+    "latency_mean_ms": 2.5175,
+    "single_row_rps": 397.2139,
+    "batched_rps": 15058.1433
+  },
+  "runtime_seconds": 2.64
+}

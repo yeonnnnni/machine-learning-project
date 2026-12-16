@@ -27,8 +27,8 @@ from collections import namedtuple
 from pathlib import Path
 
 # ---- Fill in your information (used in results.json) ----
-STUDENT_ID = "00000000"   # TODO: your student id
-STUDENT_NAME = "None"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
+STUDENT_ID = "20231879"   # TODO: your student id
+STUDENT_NAME = "LeeJeongyeon"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
 
 SEED = 42  # fixed for the whole course — DO NOT CHANGE
 LAB_ROOT = Path(__file__).resolve().parent.parent
@@ -184,7 +184,28 @@ def run_stage(stage: Stage, ctx: dict) -> dict:
         {"name": stage.name, "ok": bool, "message": str, "duration_ms": float}
         with duration_ms in milliseconds, rounded to 3 decimals.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. time.perf_counter()로 단계 시작 시각 기록
+    start = time.perf_counter()
+
+    # 2. try 안에서 stage.run(ctx) 호출 후 ok와 message를 각각 bool과 str로 변환
+    try:
+        ok, message = stage.run(ctx)
+        ok = bool(ok)
+        message = str(message)
+    
+    # 3. Exception 발생 시 ok=False 설정 및 "{예외 클래스 이름}: {예외 메시지}" 형식으로 기록
+    except Exception as exc:
+        ok = False
+        message = f"{type(exc).__name__}: {exc}"
+    end = time.perf_counter()
+
+    # 4. 실행 시간에 1000을 곱해 밀리초로 변환하고 소수점 셋째 자리까지 반올림
+    duration_ms = round((end - start) * 1000, 3)
+
+    # 5. name, ok, message, duration_ms를 담은 딕셔너리 반환
+    return {"name": stage.name, "ok": ok, "message": message, "duration_ms": duration_ms}
 
 
 def run_pipeline(stages: list, ctx: dict) -> dict:
@@ -211,7 +232,44 @@ def run_pipeline(stages: list, ctx: dict) -> dict:
 
     An empty list of stages is a pipeline that passes with nothing in it.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. 전체 시작 시각 기록, 빈 records 리스트와 failed_stage=None 준비
+    start = time.perf_counter()
+    records = []
+    failed_stage = None
+
+    # 2. stages를 순서대로 돌면서 같은 ctx를 run_stage에 전달하고 실행 기록 추가
+    for stage in stages:
+        record = run_stage(stage, ctx)
+        records.append(record)
+        # 3. 실패 기록 추가 직후 해당 단계 이름을 failed_stage에 저장하고 break
+        if not record["ok"]:
+            failed_stage = stage.name
+            break
+    
+    # 4. n_run은 records 길이, n_skipped는 전체 단계 수에서 n_run을 뺀 값으로 계산
+    n_run = len(records)
+    n_skipped = len(stages) - n_run
+    
+    # 5. 전체 실행 시간을 밀리초로 변환하고 소수점 셋째 자리까지 반올림
+    end = time.perf_counter()
+    total_ms = round((end - start) * 1000, 3)
+    
+    # 6. failed_stage가 None이면 성공으로 판정. 빈 stages도 성공 처리
+    ok = failed_stage is None
+    
+    # 7. ok, failed_stage, stages, n_run, n_skipped, total_ms 반환
+    return {
+        "ok": ok,
+        "failed_stage": failed_stage,
+        "stages": records,
+        "n_run": n_run,
+        "n_skipped": n_skipped,
+        "total_ms": total_ms
+    }
+
+
 # ============================ END TODO (Task 1) ==============================
 
 
@@ -244,7 +302,37 @@ def build_artifact(payload: dict, inputs: dict, env: dict,
     Returns:
         the manifest dict, carrying all six keys of MANIFEST_KEYS.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. path를 Path로 변환하고 부모 폴더 생성
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    
+    # 2. canonical_json(payload)로 payload_bytes 생성 및 write_bytes로 파일 저장
+    payload_bytes = canonical_json(payload)
+    path.write_bytes(payload_bytes)
+    
+    # 3. artifact_version, payload_sha256, n_bytes, inputs, env로 covered 딕셔너리 구성
+    #    payload_sha256은 sha256_hex(payload_bytes), n_bytes는 len(payload_bytes) 사용
+    #    inputs와 env는 dict(...)로 복사
+    covered = {
+        "artifact_version": ARTIFACT_VERSION,
+        "payload_sha256": sha256_hex(payload_bytes),
+        "n_bytes": len(payload_bytes),
+        "inputs": dict(inputs),
+        "env": dict(env)
+    }
+    
+    # 4. digest_of(covered)로 다섯 필드를 해시하고 manifest_sha256으로 추가
+    manifest = dict(covered)
+    manifest["manifest_sha256"] = digest_of(covered)
+    
+    # 5. json.dumps(manifest, indent=2, sort_keys=True)로 UTF-8 JSON 생성
+    manifest_json = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+    
+    # 6. manifest_path(path)에 JSON 저장 후 manifest 딕셔너리 반환
+    manifest_path(path).write_bytes(manifest_json)
+    return manifest
 
 
 def verify_artifact(path: str | Path, env: dict) -> tuple[bool, list[str]]:
@@ -274,7 +362,64 @@ def verify_artifact(path: str | Path, env: dict) -> tuple[bool, list[str]]:
     Returns:
         (ok, problems), where ok is True only when `problems` is empty.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. payload와 manifest 파일 확인. 빠진 파일을 모두 기록한 후 (False, problems) 반환
+    problems = []
+    payload = Path(path)
+    manifest_file = manifest_path(payload)
+
+    if not payload.exists():
+        problems.append(f"missing payload: {payload}")
+    if not manifest_file.exists():
+        problems.append(f"missing manifest: {manifest_file}")
+    if problems:
+        return False, problems
+
+    # 2. manifest JSON 읽기. MANIFEST_KEYS 중 빠진 키를 모두 기록한 후 (False, problems) 반환
+    import json
+    with open(manifest_file, "r") as f:
+        manifest = json.load(f)
+    for key in MANIFEST_KEYS:
+        if key not in manifest:
+            problems.append(f"missing manifest key: {key}")
+    if problems:
+        return False, problems
+    
+    # 3. artifact_version이 ARTIFACT_VERSION과 다르면 problems에 추가
+    if manifest.get("artifact_version") != ARTIFACT_VERSION:
+        problems.append(f"artifact_version mismatch: {manifest.get('artifact_version')} != {ARTIFACT_VERSION}")
+    
+    # 4. payload를 read_bytes로 읽고 실제 바이트 길이가 n_bytes와 다르면 problems에 추가
+    payload_bytes = payload.read_bytes()
+    if len(payload_bytes) != manifest.get("n_bytes"):
+        problems.append(f"payload length mismatch: {len(payload_bytes)} != {manifest.get('n_bytes')}")
+    
+    # 5. 실제 바이트의 SHA-256이 payload_sha256과 다르면 "payload hash mismatch" 추가
+    import hashlib
+    payload_hash = hashlib.sha256(payload_bytes).hexdigest()
+    if payload_hash != manifest.get("payload_sha256"):
+        problems.append("payload hash mismatch")
+    
+    # 6. manifest_sha256을 제외한 다섯 필드를 다시 해시하고 불일치 시 problems에 추가
+    covered = {
+        key: manifest[key]
+        for key in MANIFEST_KEYS
+        if key != "manifest_sha256"
+    }
+    if digest_of(covered) != manifest["manifest_sha256"]:
+        problems.append("manifest hash mismatch")
+    
+    # 7. manifest["env"]의 키마다 env.get(key)와 비교하고 불일치 시 키와 두 값 기록
+    for key, build_value in manifest["env"].items():
+        run_value = env.get(key)
+        if run_value != build_value:
+            problems.append(
+                f"env mismatch for {key}: build={build_value!r}, run={run_value!r}"
+            )
+    # 8. (not problems, problems) 반환
+    return not problems, problems
+
 # ============================ END TODO (Task 2) ==============================
 
 
@@ -318,7 +463,60 @@ def map_partitions(fn, items: list, n_workers: int) -> list:
     Returns:
         one flat list: partition 0's results, then partition 1's, and so on.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. n_workers가 1 미만이면 ValueError 발생
+    if n_workers < 1:
+        raise ValueError("n_workers must be at least 1")
+    
+    # 2. items가 비어 있으면 빈 리스트 반환
+    if not items:
+        return []
+    
+    # 3. k = min(n_workers, len(items)), q, r = divmod(len(items), k) 계산
+    k = min(n_workers, len(items))
+    q, r = divmod(len(items), k)
+    
+    # 4. 앞 r개 파티션은 q+1개씩, 나머지는 q개씩 연속 슬라이스로 분할
+    partitions = []
+    start = 0
+    for i in range(k):
+        end = start + q + 1 if i < r else start + q
+        partitions.append(items[start:end])
+        start = end
+    
+    # 5. k가 1이면 현재 프로세스에서 fn(partitions[0]) 실행 후 반환
+    #    예외 발생 시 "partition 0 failed: ..."를 담은 PartitionError 발생
+    if k == 1:
+        try:
+            return fn(partitions[0])
+        except Exception as exc:
+            raise PartitionError(f"partition 0 failed: {exc}") from exc
+    
+    # 6. k가 2 이상이면 ProcessPoolExecutor(max_workers=k)를 with 문으로 열고
+    #    모든 파티션을 인덱스 순서대로 제출해 futures 리스트 구성
+    if k > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        futures = []
+        with ProcessPoolExecutor(max_workers=k) as executor:
+            for i in range(k):
+                futures.append(executor.submit(fn, partitions[i]))
+                
+        # 7. enumerate(futures)로 인덱스 순서대로 future.result() 조회
+        #    예외 발생 시 "partition {i} failed: ..."를 담은 PartitionError 발생
+        results = []
+        for i, future in enumerate(futures):
+            try:
+                results.append(future.result())
+            except Exception as exc:
+                raise PartitionError(f"partition {i} failed: {exc}") from exc
+
+        # 8. 성공한 결과를 extend로 이어 붙인 뒤 하나의 리스트로 반환
+        final_result = []
+        for res in results:
+            final_result.extend(res)
+        return final_result
+
 # ============================ END TODO (Task 3) ==============================
 
 
@@ -368,7 +566,69 @@ def run_experiment(fn, items: list, worker_counts=WORKER_COUNTS) -> dict:
          "idempotent":     bool,
          "probe_indices":  the indices you replayed, sorted}
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. worker_counts를 리스트로 변환하고 빈 runs와 raw_times 준비
+    worker_counts = list(worker_counts)
+    runs = []
+    raw_times = []
+    
+    # 2. 주어진 worker 수 순서대로 map_partitions 실행 시간을 perf_counter로 측정
+    #    측정 직후 raw_times에 원시 시간 저장
+    #    runs에는 n_workers, seconds(소수점 6자리), n_outputs, digest 기록
+    for n in worker_counts:
+        start = time.perf_counter()
+        outputs = map_partitions(fn, items, n)
+        end = time.perf_counter()
+        raw_time = end - start
+        raw_times.append(raw_time)
+        runs.append({
+            "n_workers": n,
+            "seconds": round(raw_time, 6),
+            "n_outputs": len(outputs),
+            "digest": digest_of(outputs)
+        })
+    
+    # 3. 첫 실행의 digest를 기준으로 모든 실행의 digest 일치 여부 계산
+    digest = runs[0]["digest"]
+    digests_match = all(r["digest"] == digest for r in runs)
+    
+    # 4. 첫 원시 시간을 max(해당 원시 시간, 1e-9)로 나눠 speedup 계산 후 소수점 4자리 반올림
+    speedup = {str(r["n_workers"]): round(raw_times[0] / max(raw_times[i], 1e-9), 4)
+               for i, r in enumerate(runs)}
+    
+    # 5. speedup을 worker 수로 나눠 efficiency 계산 후 소수점 4자리 반올림
+    #    speedup과 efficiency의 딕셔너리 키는 str(n) 사용
+    efficiency = {str(r["n_workers"]): round(speedup[str(r["n_workers"])] / r["n_workers"], 4)
+                  for r in runs}
+    
+    # 6. (원시 시간, worker 수)가 가장 작은 실행의 worker 수를 best_n_workers로 저장
+    best_n_workers = min(zip(raw_times, worker_counts))[1]
+    
+    # 7. min(IDEMPOTENCY_PROBE, len(items))개의 인덱스를 random.sample로 뽑아 정렬
+    #    호출부의 set_seed()가 설정한 RNG 상태 사용
+    probe_indices = sorted(random.sample(range(len(items)), min(IDEMPOTENCY_PROBE, len(items))))
+    
+    # 8. 뽑은 인덱스로 probe 구성 후 digest_of(fn(probe))를 두 번 계산해 idempotent 판정
+    probe = [items[i] for i in probe_indices]
+    digest1 = digest_of(fn(probe))
+    digest2 = digest_of(fn(probe))
+    idempotent = digest1 == digest2
+    
+    # 9. worker_counts, runs, digest, digests_match, speedup, efficiency,
+    #    best_n_workers, idempotent, probe_indices를 담은 딕셔너리 반환
+    return {
+        "worker_counts": worker_counts,
+        "runs": runs,
+        "digest": digest,
+        "digests_match": digests_match,
+        "speedup": speedup,
+        "efficiency": efficiency,
+        "best_n_workers": best_n_workers,
+        "idempotent": idempotent,
+        "probe_indices": probe_indices
+    }
+
 # ============================ END TODO (Task 4) ==============================
 
 

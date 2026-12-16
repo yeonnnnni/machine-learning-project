@@ -1,0 +1,43 @@
+{
+  "lab": "lab11_2",
+  "student_id": "20231879",
+  "name": "LeeJeongyeon",
+  "seed": 42,
+  "metrics": {
+    "n_shards": 240,
+    "total_rows": 4067454,
+    "n_stages": 5,
+    "release_ok": 1,
+    "release_stages_run": 5,
+    "downstream_failed_stage": "verify_artifact",
+    "downstream_stages_run": 3,
+    "downstream_stages_skipped": 2,
+    "downstream_job_ran": 0,
+    "payload_sha256": "1d4d6af70d1ad47b14257188cb66a0f06b5103ff32df0d84a3311cfbe24ac110",
+    "manifest_sha256": "90565d21383469895caba0f8bfe48c97894e6abea66ae2b0f81fb323731f6109",
+    "artifact_bytes": 15592,
+    "tamper_detected": 1,
+    "tamper_problems": 1,
+    "env_drift_problems": 1,
+    "n_outputs": 240,
+    "combined_digest": "3cf1fbbb7b3212c70e4908496d9bcd4142fa234d53a710f1d6d024dcf1f8d56c",
+    "digests_match": 1,
+    "idempotent": 1,
+    "probe_shard_ids": [
+      6,
+      28,
+      70,
+      163,
+      189
+    ],
+    "seconds_1": 2.627813,
+    "seconds_2": 1.850984,
+    "seconds_4": 1.599321,
+    "speedup_2": 1.4197,
+    "speedup_4": 1.6431,
+    "efficiency_2": 0.7098,
+    "efficiency_4": 0.4108,
+    "best_n_workers": 4
+  },
+  "runtime_seconds": 7.83
+}

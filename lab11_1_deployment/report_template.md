@@ -1,80 +1,63 @@
-> Fill in this template, then export to **report.pdf** for submission
-> (e.g., VS Code/Typora export, or `pandoc report.md -o report.pdf`).
->
-> **Budget**: 0.5–1 page of text **plus** Figures 1–3, ≤ 3 pages total. Text-based PDF, not a scan.
->
-> **Caption format is the same as the concept note**: number, a short title, then one or two
-> sentences of explanation. Table captions go **above** the table, figure captions **below** the
-> figure. Every figure and table must be referred to by number somewhere in your text — an
-> unreferenced figure earns nothing.
->
-> Delete these instruction lines before exporting.
-
-# Lab 11-1 Report — {Student ID} {Name}
+# Lab 11-1 Report — 20231879 LeeJeongyeon
 
 ## 1. What I did
 
-(2–3 sentences. Only what is not obvious from the skeleton.)
+I selected the class 1 probability column using `artifact["classes"].index(1)`. In `validate_record`, I checked Python and NumPy booleans before checking numeric types and included the offending feature in each `SchemaError` message.
 
 ## 2. Results
 
-**Table 1. What the service costs and whether it agrees with the notebook.** (One sentence: the
-skew row is the one that decides whether anything else in this table means anything, so say what
-it tells you before reading the rest.)
+**Table 1. What the service costs and whether it agrees with the notebook.** The served path matched the offline pipeline's labels on all 200 replayed validation records.
+
 
 | Quantity | Value | Key in `results.json` |
 |----------|-------|-----------------------|
-| validation accuracy (offline) |  | `val_accuracy` |
-| served vs. offline label mismatches |  | `skew_mismatches` |
-| labels that flip when raw values skip the scaler |  | `raw_input_label_changes` |
-| latency p50 / p95 / mean (ms) |  | `latency_p50_ms`, `latency_p95_ms`, `latency_mean_ms` |
-| throughput, single-row / batched (records per second) |  | `single_row_rps`, `batched_rps` |
-| artifact size (MiB) |  | `artifact_mb` |
+| validation accuracy (offline) | 0.8071 | `val_accuracy` |
+| served vs. offline label mismatches | 0 | `skew_mismatches` |
+| labels that flip when raw values skip the scaler | 165 | `raw_input_label_changes` |
+| latency p50 / p95 / mean (ms) | 2.3871 / 2.9341 / 2.5175 | `latency_p50_ms`, `latency_p95_ms`, `latency_mean_ms` |
+| throughput, single-row / batched (records per second) | 397.2139 / 15058.1433 | `single_row_rps`, `batched_rps` |
+| artifact size (MiB) | 0.0020 | `artifact_mb` |
 
 ## 3. Figures
 
-(Figures 1 and 2 come from `notebooks/lab11_1_visualization.ipynb`. Figure 3 is a screenshot you
-take yourself. Axis labels and screenshot text must be legible.)
+<p align="center" style="break-after: avoid;">
+  <img src="notebooks/fig1.png" width="60%" alt="Figure 1. Single-row request latency.">
+</p>
 
-{image}
+**Figure 1. Single-row request latency.** The mean (2.3978 ms) was 0.3412 ms below p95 (2.7390 ms). About 1 in 20 single-row requests took longer than p95.
 
-**Figure 1. Single-row request latency.** (One or two sentences: where the mean sits relative to
-p95, and what a caller would actually experience.)
+<p align="center" style="break-after: avoid;">
+  <img src="notebooks/fig2.png" width="50%" alt="Figure 2. Shipped preprocessing against raw input.">
+</p>
 
-{image}
+**Figure 2. Shipped preprocessing against raw input.** Skipping the scaler raised the mean late probability from 0.2714 to 0.999997. All 200 probabilities increased, and 165 labels changed from 0 to 1.
 
-**Figure 2. Shipped preprocessing against raw input.** (One or two sentences: how far apart the
-two probabilities are for the same records, and in which direction the broken path is wrong.)
+<p align="center" style="break-after: avoid;">
+  <img src="notebooks/predict.png" width="50%" alt="Figure 3(a). Successful prediction.">
+</p>
+<p align="center" style="break-after: avoid;">
+  <img src="notebooks/send-an-invalid-value.png" width="50%" alt="Figure 3(b). HTTP 400 response.">
+</p>
 
-{image}
+**Figure 3. The running service.** The record `(12.5, 3.2, 4, 12, 0)` in the form's field order returned `ON TIME` with a late probability of 0.110414 and an 11.0 ms round trip. The browser displayed HTTP 400 with `not a number: weight_kg`.
 
-**Figure 3. The running service.** (One or two sentences: which record you sent and what came
-back. The screenshot must show a real prediction, not the empty form.)
 
 ## 4. Interpretation
 
-(Refer to the figures and the table by number. Using your own p50, p95 and mean, what share of
-your requests in Figure 1 is slower than the mean suggests, and what would a caller see? Pick one
-record from Figure 2 and, from your artifact's scaler and weights, name the feature whose raw
-value moves its logit the most, with the number. From your two throughputs, what fixed cost per
-request do they imply? Show one request your service answered with a 400 and say what a 500 would
-have hidden from the caller.)
+Figure 1 had a p50 of 2.3146 ms. Of the 1,000 single-row requests, 314 (31.4%) exceeded the mean.
+
+For the second validation record in Figure 2, `distance_km` produced the largest change in the logit. Its raw value was 11.6, its standardized value was -0.04414, and its logistic regression weight was 1.30564, so skipping the scaler added 15.2031 logit units from that feature alone.
+
+The throughputs in Table 1 imply 2.5175 ms per single-row request and 13.2819 ms per 200-record request. Under `T(n) = F + n × c`, the estimated fixed cost `F = (200 × T(1) - T(200)) / 199` is 2.4634 ms per request.
+
+In Figure 3, the invalid-value button sent `weight_kg="heavy"` to `POST /predict`. A generic HTTP 500 would have hidden the field and the type error the caller needed to correct.
 
 ## 5. Limitations
 
-(One concrete thing that would change your conclusions — for example, that these latencies were
-measured in one process on an idle laptop, or that the schema only rejects values outside the
-range seen in the data the model was built on.)
-
-## Optional bonus (not required)
-
-(If you deployed the service to a free host, put the URL here. Do not put any token, key, or
-password anywhere in this report or in your code.)
+The benchmark sent requests sequentially through an in-process `TestClient`. Network round trips and concurrent requests could change p95 and the throughput gap in Table 1.
 
 ## AI & external-code usage
 
-(Required. Leave the table empty only if you used nothing — see README §6.)
-
 | Tool / Source | Part used for | What I modified & verified myself |
 |---------------|---------------|-----------------------------------|
-|  |  |  |
+| ChatGPT | Explanation of NumPy, and Matplotlib syntax needed for the TODOs and plots; debugging syntax errors; interpretation of the report requirements; English rewriting of report sentences that I first wrote in Korean; and help drafting the submission README. | I read each TODO and developed the implementation logic myself, then implemented the code using the syntax explanations. I reviewed and modified the code after debugging, checked the generated outputs and plots, wrote the report content in Korean before asking ChatGPT to refine it in English, and reviewed the final README before submission. |

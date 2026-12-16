@@ -1,0 +1,17 @@
+{
+  "artifact_version": "lab11_2-eval-v1",
+  "env": {
+    "pandas": "2.3.3",
+    "platform": "Darwin",
+    "python": "3.10.21"
+  },
+  "inputs": {
+    "dataset": "eval_shards.csv",
+    "dataset_sha256": "013c804faff52a6f82848993fd8f0b4eef371581f5a2f411910a565289588a5a",
+    "n_shards": 240,
+    "total_rows": 4067454
+  },
+  "manifest_sha256": "90565d21383469895caba0f8bfe48c97894e6abea66ae2b0f81fb323731f6109",
+  "n_bytes": 15592,
+  "payload_sha256": "1d4d6af70d1ad47b14257188cb66a0f06b5103ff32df0d84a3311cfbe24ac110"
+}
