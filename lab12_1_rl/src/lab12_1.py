@@ -22,8 +22,8 @@ from pathlib import Path
 import numpy as np
 
 # ---- Fill in your information (used in results.json) ----
-STUDENT_ID = "00000000"   # TODO: your student id
-STUDENT_NAME = "None"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
+STUDENT_ID = "20231879"   # TODO: your student id
+STUDENT_NAME = "LeeJeongyeon"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
 
 SEED = 42  # fixed for the whole course — DO NOT CHANGE
 SEEDS = (42, 43, 44, 45, 46)  # every schedule is repeated over these seeds
@@ -244,7 +244,40 @@ def value_iteration(mdp: MDP, gamma: float = GAMMA, tol: float = VI_TOL,
     Return types: ``v`` a float array of shape (n_states,), ``policy`` an
     integer array of shape (n_states,), ``n_iterations`` an int.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. 상태 가치 배열과 완료한 sweep 수를 0으로 초기화함.
+    v = np.zeros(mdp.n_states, dtype=float)
+    n_iterations = 0
+
+    for iteration in range(1, max_iterations + 1):
+        # 2. 이전 v로 모든 상태-행동의 Q를 한꺼번에 계산함.
+        q = q_from_v(mdp, v, gamma)
+
+        # 3. 각 상태의 Q 행에서 최댓값을 골라 새 배열을 만듦.
+        v_new = q.max(axis=1)
+
+        # 4. 이전 배열과 새 배열의 최대 절대 차이를 계산함.
+        delta = float(np.max(np.abs(v_new - v)))
+
+        # 5. v를 새 배열로 교체하고 sweep 수를 기록함.
+        v = v_new
+        n_iterations = iteration
+
+        # 6. 변화량이 tol보다 작으면 반복 종료함.
+        if delta < tol:
+            break
+
+    # 7. 반환할 최종 v로 Q를 다시 계산함.
+    q_final = q_from_v(mdp, v, gamma)
+
+    # 8. 각 행의 argmax로 행동을 고름. 동점이면 가장 작은 인덱스 선택함.
+    policy = q_final.argmax(axis=1)
+
+    # 9. 가치 배열, 정책 배열, sweep 수를 반환함.
+    return v, policy, n_iterations
+
+
 # ============================ END TODO (Task 1) ==============================
 
 
@@ -266,7 +299,17 @@ def epsilon_greedy(q_row, epsilon: float, rng: np.random.Generator) -> int:
 
     Do not modify ``q_row``; it is a view into the Q table.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. epsilon이 0이어도 입력받은 rng에서 난수를 먼저 뽑음.
+    u = float(rng.random())
+
+    # 2. 탐색이면 전체 행동에서 하나를 균등하게 뽑아 반환함.
+    if u < epsilon:
+        return int(rng.integers(len(q_row)))
+
+    # 3. 활용이면 q_row를 읽어서 argmax로 고름. 동점이면 가장 작은 인덱스 선택함.
+    return int(np.argmax(q_row))
 
 
 def q_learning_update(q: np.ndarray, s: int, a: int, r: float, s_next: int,
@@ -291,7 +334,24 @@ def q_learning_update(q: np.ndarray, s: int, a: int, r: float, s_next: int,
       ``q[s, a] = q[s, a] + alpha * delta``
       return ``float(delta)``
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. 관측한 보상 r로 TD target을 초기화함.
+    target = r
+
+    # 2. 다음 상태에서 계속 진행할 수 있을 때만 할인된 최대 Q를 더함.
+    if not done:
+        target += gamma * q[s_next].max()
+
+    # 3. 갱신 전 Q를 target에서 빼서 TD error를 구함.
+    delta = target - q[s, a]
+
+    # 4. 현재 상태-행동의 Q 원소만 제자리에서 갱신함.
+    q[s, a] += alpha * delta
+
+    # 5. 갱신에 사용한 TD error를 float로 반환함.
+    return float(delta)
+
 # ============================ END TODO (Task 2) ==============================
 
 
@@ -327,7 +387,47 @@ def train_q_learning(env: TabularEnv, episodes: int, alpha: float, gamma: float,
     generator inside this function and do not touch ``np.random``: the same
     generator must give the same run every time.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. Q 테이블과 에피소드별 보상 기록을 0으로 초기화함.
+    q = np.zeros((env.n_states, env.n_actions), dtype=float)
+    returns = np.zeros(episodes, dtype=float)
+
+    for episode in range(episodes):
+        # 2. 0부터 시작하는 에피소드 인덱스로 epsilon을 한 번 구함.
+        epsilon = float(epsilon_schedule(episode))
+
+        # 3. 시작 상태와 현재 에피소드의 보상 합계를 초기화함.
+        state = env.start_state
+        episode_return = 0.0
+
+        for _ in range(max_steps):
+            # 4. 현재 상태의 Q 행으로 실행할 행동을 고름.
+            action = epsilon_greedy(q[state], epsilon, rng)
+
+            # 5. 같은 rng를 환경에 넘겨 다음 상태, 보상, done을 받음.
+            next_state, reward, done = env.step(state, action, rng)
+
+            # 6. 환경에서 받은 done 그대로 현재 전이를 Q에 반영함.
+            q_learning_update(
+                q, state, action, reward, next_state, done, alpha, gamma
+            )
+
+            # 7. 보상을 할인 없이 더하고 다음 상태로 이동함.
+            episode_return += reward
+            state = next_state
+
+            # 8. 터미널 상태에 도달하면 스텝 반복 종료함.
+            if done:
+                break
+
+        # 9. 종료 또는 스텝 제한까지 누적한 보상을 저장함.
+        returns[episode] = episode_return
+
+    # 10. 최종 Q 테이블과 에피소드별 보상 합계를 반환함.
+    return q, returns
+
+
 # ============================ END TODO (Task 3) ==============================
 
 
@@ -402,7 +502,100 @@ def run_experiment(mdp: MDP, schedules=None, seeds=SEEDS, episodes: int = EPISOD
     differ from the best one at this number of seeds. Reporting it as better or
     worse anyway is the mistake this table exists to prevent.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. 스케줄, 시드 순서, 환경을 준비함.
+    if schedules is None:
+        schedules = EPSILON_SCHEDULES
+    seed_list = [int(seed) for seed in seeds]
+    env = TabularEnv(mdp)
+    start = mdp.start_state
+    active = mdp.nonterminal_states
+    tail = max(1, episodes // 5)
+
+    # 2. 최적 가치, 최적 정책, 최적 Q를 한 번 계산함.
+    v_star, pi_star, n_iterations = value_iteration(mdp, gamma)
+    q_star = q_from_v(mdp, v_star, gamma)
+    optimal_q = q_star[active].max(axis=1)
+
+    # 3. 균등 랜덤 정책의 정확한 시작 가치를 구함.
+    v_random = policy_value(mdp, uniform_random_policy(mdp), gamma)
+    summary = {}
+
+    for name, schedule in schedules.items():
+        per_seed = {metric: [] for metric in METRIC_NAMES}
+
+        for seed in seed_list:
+            # 4. 스케줄과 시드 조합마다 새 RNG로 학습함.
+            rng = np.random.default_rng(seed)
+            q, returns = train_q_learning(
+                env, episodes, alpha, gamma, schedule, rng, max_steps
+            )
+
+            # 5. 학습된 Q에서 상태별 greedy 행동을 고름.
+            policy = q.argmax(axis=1)
+
+            # 6. 행동 가능한 상태에서 선택한 행동의 Q가 최적값과 1e-8 이내인지 확인함.
+            chosen_q = q_star[active, policy[active]]
+            matches = chosen_q >= optimal_q - 1e-8
+
+            # 7. 최적 행동을 고른 상태의 비율을 기록함.
+            per_seed["match_rate"].append(float(np.mean(matches)))
+
+            # 8. 최종 greedy 정책의 정확한 시작 상태 가치를 기록함.
+            v = policy_value(mdp, policy, gamma)
+            per_seed["v_start"].append(float(v[start]))
+
+            # 9. 마지막 20% 에피소드의 보상 평균을 기록함.
+            per_seed["train_return"].append(float(np.mean(returns[-tail:])))
+
+        entry = {}
+        for metric, values in per_seed.items():
+            # 10. 반올림 전 값으로 평균과 표본 표준편차를 구함.
+            mean = float(np.mean(values))
+            std = float(np.std(values, ddof=1)) if len(values) > 1 else float("nan")
+
+            # 11. 각 시드 값, 평균, 표준편차를 각각 소수점 4자리로 반올림함.
+            entry[f"{metric}_per_seed"] = [round(value, 4) for value in values]
+            entry[f"{metric}_mean"] = round(mean, 4)
+            entry[f"{metric}_std"] = round(std, 4)
+
+        summary[name] = entry
+
+    best_by_metric = {}
+    for metric in METRIC_NAMES:
+        # 12. 지표마다 반올림된 평균으로 1위를 고름. 동점이면 이름 오름차순으로 선택함.
+        mean_key = f"{metric}_mean"
+        std_key = f"{metric}_std"
+        best_name = min(summary, key=lambda name: (-summary[name][mean_key], name))
+        best_by_metric[metric] = best_name
+
+        # 13. 구간 계산에서 NaN 표준편차를 0으로 보고 1위 구간의 하한을 구함.
+        best = summary[best_name]
+        best_std = best[std_key]
+        best_lower = best[mean_key] - (0.0 if np.isnan(best_std) else best_std)
+
+        for name, entry in summary.items():
+            # 14. 각 구간의 상한이 1위 하한에 닿거나 넘으면 겹침으로 기록함.
+            std = entry[std_key]
+            upper = entry[mean_key] + (0.0 if np.isnan(std) else std)
+            entry[f"{metric}_overlaps_best"] = bool(
+                name == best_name or upper >= best_lower
+            )
+
+    # 15. v_start의 1위를 best_schedule에 담고 명세의 키로 결과를 반환함.
+    return {
+        "gamma": float(gamma),
+        "episodes": int(episodes),
+        "seeds": seed_list,
+        "v_star_start": round(float(v_star[start]), 4),
+        "vi_iterations": int(n_iterations),
+        "optimal_action_start": ACTION_NAMES[int(pi_star[start])],
+        "v_random_start": round(float(v_random[start]), 4),
+        "schedules": summary,
+        "best_schedule": best_by_metric["v_start"],
+    }
+
 # ============================ END TODO (Task 4) ==============================
 
 

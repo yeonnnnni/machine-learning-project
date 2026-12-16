@@ -27,8 +27,8 @@ import numpy as np
 from scipy.stats import norm
 
 # ---- Fill in your information (used in results.json) ----
-STUDENT_ID = "00000000"   # TODO: your student id
-STUDENT_NAME = "None"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
+STUDENT_ID = "20231879"   # TODO: your student id
+STUDENT_NAME = "LeeJeongyeon"     # TODO: your name in Korean or roman letters — "홍길동" / "HongGildong"
 
 SEED = 42  # fixed for the whole course — DO NOT CHANGE
 SEEDS = (42, 43, 44, 45, 46)      # every method is repeated over these seeds
@@ -278,7 +278,31 @@ def expected_improvement(mu, sigma, best_y: float, xi: float = XI) -> np.ndarray
     Do not loop over the entries. This is called on the whole candidate pool
     (441 points) at every iteration.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. mu와 sigma를 실수 배열로 변환
+    mu = np.asarray(mu, dtype=float)
+    sigma = np.asarray(sigma, dtype=float)
+
+    # 2. sigma에 음수가 하나라도 있으면 ValueError 발생
+    if np.any(sigma < 0):
+        raise ValueError("sigma must be nonnegative")
+
+    # 3. mu와 같은 모양의 0 배열을 만들고 sigma > 0인 위치만 선택
+    ei = np.zeros_like(mu)
+    valid = sigma > 0
+
+    # 4. 선택한 위치의 개선폭과 z 계산
+    delta = mu[valid] - best_y - xi
+    positive_sigma = sigma[valid]
+    z = delta / positive_sigma
+
+    # 5. 선택한 위치에 EI 수식의 계산 결과 저장
+    ei[valid] = delta * norm.cdf(z) + positive_sigma * norm.pdf(z)
+
+    # 6. 결과를 0 이상으로 제한하고 입력 모양을 유지해 반환
+    return np.maximum(ei, 0.0, out=ei)
+
 # ============================ END TODO (Task 1) ==============================
 
 
@@ -303,7 +327,21 @@ def propose_next(surrogate: "GPSurrogate", candidates: np.ndarray,
     anything with that method. The index is relative to the rows of
     ``candidates`` you were given, not to the full pool.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. candidates가 비어 있으면 ValueError 발생
+    if len(candidates) == 0:
+        raise ValueError("candidates must not be empty")
+
+    # 2. 후보별 예측 평균과 표준편차 계산
+    mu, sigma = surrogate.predict(candidates)
+
+    # 3. mu, sigma, best_y, xi를 전달해 후보별 EI 계산
+    ei = expected_improvement(mu, sigma, best_y, xi)
+
+    # 4. 최대 EI가 처음 나타나는 후보 인덱스를 Python int로 반환
+    return int(np.argmax(ei))
+
 # ============================ END TODO (Task 2) ==============================
 
 
@@ -354,7 +392,53 @@ def bayes_opt_loop(objective, space, n_init: int, n_iter: int, rng,
     The trace, not the best point, is the result: the report needs the
     best-so-far curve, and the curve needs every evaluation in order.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. 기본 후보 풀을 생성하거나 전달받은 후보를 2차원 실수 배열로 변환
+    if candidates is None:
+        pool = candidate_grid(space)
+    else:
+        pool = np.atleast_2d(np.asarray(candidates, dtype=float))
+
+    # 2. 후보 풀과 평가 횟수 검사
+    budget = n_init + n_iter
+    if n_init < 1 or n_iter < 0 or pool.size == 0 or budget > len(pool):
+        raise ValueError("invalid evaluation counts for the candidate pool")
+
+    # 3. 전달받은 rng로 초기 후보 n_init개를 중복 없이 추출
+    initial_idx = rng.choice(len(pool), size=n_init, replace=False)
+
+    # 4. 추출 순서대로 초기 후보를 한 번에 평가하고 이력 저장
+    X_seen = pool[initial_idx]
+    y_seen = np.asarray(objective(X_seen), dtype=float)
+
+    # 5. 원래 후보 풀의 인덱스를 기준으로 초기 후보를 평가 완료 처리
+    visited = np.zeros(len(pool), dtype=bool)
+    visited[initial_idx] = True
+
+    # 6. n_iter번 반복하며 매번 전체 평가 이력으로 GPSurrogate 적합
+    for _ in range(n_iter):
+        surrogate = GPSurrogate(space).fit(X_seen, y_seen)
+
+        # 7. 미평가 후보를 원래 풀 순서대로 추출하고 현재까지의 최고값 계산
+        remaining_idx = np.flatnonzero(~visited)
+        remaining = pool[remaining_idx]
+        best_y = float(y_seen.max())
+
+        # 8. 다음 후보를 제안받고 반환 인덱스를 원래 풀 인덱스로 변환
+        next_idx = propose_next(surrogate, remaining, best_y, xi)
+        pool_idx = remaining_idx[next_idx]
+
+        # 9. 선택한 후보를 (1, d) 배열로 평가하고 이력에 추가한 뒤 평가 완료 처리
+        point = pool[pool_idx:pool_idx + 1]
+        score = objective(point)[0]
+        X_seen = np.vstack((X_seen, point))
+        y_seen = np.append(y_seen, score)
+        visited[pool_idx] = True
+
+    # 10. make_trace로 전체 평가 이력을 묶어 반환
+    return make_trace(X_seen, y_seen, n_init, n_iter)
+
 # ============================ END TODO (Task 3) ==============================
 
 
@@ -401,7 +485,63 @@ def run_experiment(objective, space, seeds=SEEDS, budget: int = SMALL_BUDGET,
 
     Methods appear in the order "bo", "random", "grid" in every sub-dict.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # 1. seeds를 리스트로 변환하고 메서드 순서를 bo, random, grid로 고정
+    seed_list = list(seeds)
+    methods = ("bo", "random", "grid")
+    curve_lists = {method: [] for method in methods}
+
+    # 2. seed마다 같은 총예산으로 BO, 랜덤, 격자 탐색 실행
+    for seed in seed_list:
+        # 3. BO에 초기 평가 n_init회와 추가 평가 budget - n_init회 배정
+        bo_trace = bayes_opt_loop(
+            objective, space, n_init, budget - n_init, make_rng(seed), xi
+        )
+        random_trace = random_search(objective, space, budget, make_rng(seed))
+        grid_trace = grid_search(objective, space, budget)
+
+        curve_lists["bo"].append(bo_trace["best_so_far"])
+        curve_lists["random"].append(random_trace["best_so_far"])
+        curve_lists["grid"].append(grid_trace["best_so_far"])
+
+    # 4. 각 메서드의 best_so_far를 seed 순서대로 쌓아 curves 생성
+    curves = {method: np.stack(curve_lists[method]) for method in methods}
+
+    # 5. 마지막 열을 final로 가져와 평균과 표본 표준편차를 소수점 4자리로 저장
+    final = {method: curves[method][:, -1] for method in methods}
+    mean = {method: round(float(final[method].mean()), 4) for method in methods}
+    std = {method: round(float(final[method].std(ddof=1)), 4) for method in methods}
+
+    # 6. target 이상이 처음 나온 열 번호를 1부터 시작하는 평가 번호로 변환
+    time_to_target = {}
+    for method in methods:
+        hits = curves[method] >= target
+        first_hit = np.argmax(hits, axis=1) + 1
+
+        # 7. 미도달 seed의 도달 시간은 budget + 1로 저장
+        time_to_target[method] = np.where(hits.any(axis=1), first_hit, budget + 1)
+
+    # 8. 반올림한 BO 평균에서 랜덤 평균을 빼고 소수점 4자리로 반올림
+    gap = round(mean["bo"] - mean["random"], 4)
+
+    # 9. gap이 BO와 랜덤의 표준편차 중 큰 값보다 클 때만 True로 설정
+    beats_spread = bool(gap > max(std["bo"], std["random"]))
+
+    # 10. 실험 결과를 지정된 키로 반환
+    return {
+        "budget": int(budget),
+        "n_init": int(n_init),
+        "seeds": seed_list,
+        "curves": curves,
+        "final": final,
+        "mean": mean,
+        "std": std,
+        "time_to_target": time_to_target,
+        "gap": gap,
+        "beats_spread": beats_spread,
+    }
+
 # ============================ END TODO (Task 4) ==============================
 
 

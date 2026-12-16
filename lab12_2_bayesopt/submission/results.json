@@ -1,0 +1,51 @@
+{
+  "lab": "lab12_2",
+  "student_id": "20231879",
+  "name": "LeeJeongyeon",
+  "seed": 42,
+  "metrics": {
+    "n_candidates": 441,
+    "n_init": 5,
+    "xi": 0.01,
+    "pool_best_y": 0.961,
+    "pool_best_x": [
+      -2.0,
+      -3.0
+    ],
+    "bo_best_y": 0.961,
+    "bo_best_x": [
+      -2.0,
+      -3.0
+    ],
+    "bo_found_pool_best": true,
+    "small_budget": 20,
+    "small_bo_mean": 0.961,
+    "small_bo_std": 0.0,
+    "small_random_mean": 0.8793,
+    "small_random_std": 0.0352,
+    "small_grid_mean": 0.8595,
+    "small_grid_std": 0.0,
+    "small_gap": 0.0817,
+    "small_beats_spread": true,
+    "small_bo_time_to_target": 19,
+    "small_random_time_to_target": 21,
+    "large_budget": 160,
+    "large_bo_mean": 0.961,
+    "large_bo_std": 0.0,
+    "large_random_mean": 0.9479,
+    "large_random_std": 0.0182,
+    "large_grid_mean": 0.9376,
+    "large_grid_std": 0.0,
+    "large_gap": 0.0131,
+    "large_beats_spread": false,
+    "large_bo_time_to_target": 19,
+    "large_random_time_to_target": 154,
+    "ei_exploit": 0.070001,
+    "ei_explore": 0.042168,
+    "ei_exploit_high_xi": 0.000586,
+    "ei_explore_high_xi": 0.020829,
+    "choice_low_xi": 0,
+    "choice_high_xi": 1
+  },
+  "runtime_seconds": 1.21
+}
